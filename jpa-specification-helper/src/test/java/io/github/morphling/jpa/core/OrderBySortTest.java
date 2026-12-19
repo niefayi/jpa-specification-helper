@@ -12,6 +12,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 
@@ -56,7 +57,7 @@ class OrderBySortTest extends AbstractJpaTest {
     @Test
     void sortByJoinPath_shouldOrderByAssociatedEntity() {
         Specification<User> spec = Specifications.<User>where((root, q, cb) -> cb.conjunction())
-                .orderBy(Sort.by(Sort.Direction.ASC, "dept.name")).build();
+                .orderBy(Sort.by(Sort.Direction.ASC, "dept.name", "name")).build();
         assertEquals(Arrays.asList("Alice", "Bob", "Charlie"), orderedNames(findAll(User.class, spec)));
     }
 
@@ -82,4 +83,20 @@ class OrderBySortTest extends AbstractJpaTest {
         Specification<User> spec = SortSpecification.of(Sort.by(Sort.Direction.ASC, "name"));
         assertEquals(Arrays.asList("Alice", "Bob", "Charlie"), orderedNames(findAll(User.class, spec)));
     }
-}
+
+    @Test
+    void sortSpecification_shouldOrderWithoutWideningOr() {
+        Specification<User> filter = (root, q, cb) -> cb.le(root.get("age"), 30);
+        Specification<User> spec = filter.or(SortSpecification.of(Sort.by(Sort.Direction.ASC, "age")));
+        assertEquals(Arrays.asList("Bob", "Alice"), orderedNames(findAll(User.class, spec)));
+    }
+
+    @Test
+    void absentSort_shouldNotWidenOr() {
+        Specification<User> filter = (root, q, cb) -> cb.equal(root.get("name"), "Bob");
+        for (Sort sort : Arrays.asList(Sort.unsorted(), null)) {
+            assertEquals(Collections.singletonList("Bob"),
+                    orderedNames(findAll(User.class, filter.or(SortSpecification.of(sort)))));
+        }
+    }
+ }

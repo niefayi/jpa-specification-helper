@@ -3,6 +3,7 @@ package io.github.morphling.jpa.processor;
 import javax.annotation.processing.Filer;
 import javax.annotation.processing.Messager;
 import javax.annotation.processing.ProcessingEnvironment;
+import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
@@ -10,7 +11,7 @@ import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 import java.io.IOException;
 import java.io.Writer;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.Set;
 
 /**
@@ -30,20 +31,23 @@ final class FieldsGeneration {
     private final Filer filer;
     private final Messager messager;
     private final EntityModel model;
+    private final int sourceRelease;
 
     FieldsGeneration(ProcessingEnvironment env) {
         this.elements = env.getElementUtils();
         this.filer = env.getFiler();
         this.messager = env.getMessager();
         this.model = new EntityModel(env);
+        // Keep the Java 8 artifact independent of newer SourceVersion enum constants.
+        this.sourceRelease = Integer.parseInt(env.getSourceVersion().name().substring("RELEASE_".length()));
     }
 
     void generate(TypeElement entity) throws IOException {
-        String simpleName = entity.getSimpleName() + "Fields";
         String pkg = elements.getPackageOf(entity).getQualifiedName().toString();
-        String fqn = pkg.isEmpty() ? simpleName : pkg + "." + simpleName;
+        String fqn = elements.getBinaryName(entity) + "Fields";
+        String simpleName = pkg.isEmpty() ? fqn : fqn.substring(pkg.length() + 1);
 
-        if (elements.getTypeElement(fqn) != null) {
+        if (elements.getTypeElement(fqn) != null || hasSiblingFieldsType(entity)) {
             messager.printMessage(Diagnostic.Kind.WARNING,
                     "@EntityCondition: " + fqn + " already exists; skipping generated field constants for "
                             + entity.getQualifiedName(), entity);
@@ -58,9 +62,11 @@ final class FieldsGeneration {
                 .append(entity.getQualifiedName()).append(".\n")
                 .append(" * Use them in @Select(value = ...) for IDE auto-completion and refactor safety. */\n");
         sb.append("public interface ").append(simpleName).append(" {\n");
-        Set<String> chain = new LinkedHashSet<>();
+        Set<String> chain = new HashSet<>();
         chain.add(entity.getQualifiedName().toString());
-        emit(entity, "", chain, 0, "    ", sb);
+        Set<String> enclosingNames = new HashSet<>();
+        enclosingNames.add(simpleName);
+        emit(entity, "", chain, enclosingNames, 0, "    ", sb);
         sb.append("}\n");
 
         JavaFileObject file = filer.createSourceFile(fqn);
@@ -69,25 +75,64 @@ final class FieldsGeneration {
         }
     }
 
-    private void emit(TypeElement entity, String prefix, Set<String> chain, int depth, String indent, StringBuilder sb) {
-        for (Element field : model.persistentFields(entity)) {
-            String name = field.getSimpleName().toString();
+    private static boolean hasSiblingFieldsType(TypeElement entity) {
+        Element enclosing = entity.getEnclosingElement();
+        if (enclosing instanceof TypeElement) {
+            // A member type's canonical name differs from the generated type's matching binary name.
+            String siblingName = entity.getSimpleName() + "Fields";
+            for (Element sibling : enclosing.getEnclosedElements()) {
+                if (sibling instanceof TypeElement && sibling.getSimpleName().contentEquals(siblingName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void emit(TypeElement entity, String prefix, Set<String> chain, Set<String> enclosingNames,
+                      int depth, String indent, StringBuilder sb) {
+        for (EntityModel.Attribute attribute : model.persistentAttributes(entity)) {
+            String name = attribute.name();
+            // Some JavaBeans names (e.g. getDefault()) can only be used as string paths.
+            if (!SourceVersion.isIdentifier(name) || SourceVersion.isKeyword(name)) {
+                continue;
+            }
             String path = prefix.isEmpty() ? name : prefix + "." + name;
-            if (model.isAssociation(field)) {
-                TypeElement target = model.navigate(entity, field);
-                if (target == null || chain.contains(target.getQualifiedName().toString()) || depth >= MAX_DEPTH) {
+            if (model.isAssociation(attribute)) {
+                TypeElement target = depth < MAX_DEPTH && !isRestrictedTypeName(name) && !enclosingNames.contains(name)
+                        ? model.navigate(attribute) : null;
+                String targetName = target == null ? null : target.getQualifiedName().toString();
+                if (targetName == null || !chain.add(targetName)) {
                     sb.append(indent).append("String ").append(name).append(" = \"").append(path).append("\";\n");
                 } else {
                     sb.append(indent).append("interface ").append(name).append(" {\n");
-                    Set<String> next = new LinkedHashSet<>(chain);
-                    next.add(target.getQualifiedName().toString());
-                    emit(target, path, next, depth + 1, indent + "    ", sb);
+                    enclosingNames.add(name);
+                    emit(target, path, chain, enclosingNames, depth + 1, indent + "    ", sb);
+                    enclosingNames.remove(name);
+                    chain.remove(targetName);
                     sb.append(indent).append("}\n");
                 }
-            } else if (!model.isEmbedded(field)) {
-                // @Embedded fields are skipped: the runtime (plain string paths) cannot navigate them.
+            } else if (!model.isEmbedded(attribute)) {
+                // Embedded attributes are skipped: the runtime cannot navigate them.
                 sb.append(indent).append("String ").append(name).append(" = \"").append(path).append("\";\n");
             }
+        }
+    }
+
+    private boolean isRestrictedTypeName(String name) {
+        // Restricted type identifiers are still legal names for field constants.
+        switch (name) {
+            case "var":
+                return sourceRelease >= 10;
+            case "yield":
+                return sourceRelease >= 14;
+            case "record":
+                return sourceRelease >= 16;
+            case "sealed":
+            case "permits":
+                return sourceRelease >= 17;
+            default:
+                return false;
         }
     }
 }

@@ -17,7 +17,7 @@
     <description>JPA 3 (jakarta.persistence) variant, generated from the shared sources of jpa-specification-helper.</description>
 
     <properties>
-        <!-- jakarta.persistence-api + spring-data-jpa 3.x are Java 17 based -->
+        <!-- Jakarta Persistence 3.2 and Spring Data JPA 4.x use Java 17 or later. -->
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
     </properties>
@@ -47,9 +47,9 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- Test: JPA provider (Hibernate 6, jakarta) -->
+        <!-- Test: JPA provider (Hibernate ORM 7, Jakarta) -->
         <dependency>
-            <groupId>org.hibernate</groupId>
+            <groupId>org.hibernate.orm</groupId>
             <artifactId>hibernate-core</artifactId>
             <version>7.4.7.Final</version>
             <scope>test</scope>
@@ -90,7 +90,9 @@
                         <configuration>
                             <target>
                                 <copy todir="${project.build.directory}/generated-sources/java">
-                                    <fileset dir="../jpa-specification-helper/src/main/java"/>
+                                    <fileset dir="../jpa-specification-helper/src/main/java">
+                                        <exclude name="io/github/morphling/jpa/builder/PredicateSpecificationSupport.java"/>
+                                    </fileset>
                                 </copy>
                                 <replace dir="${project.build.directory}/generated-sources/java"
                                          token="javax.persistence" value="jakarta.persistence">

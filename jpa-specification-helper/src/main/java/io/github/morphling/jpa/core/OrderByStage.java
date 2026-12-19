@@ -5,10 +5,8 @@ import io.github.morphling.jpa.annotation.OrderBy;
 import io.github.morphling.jpa.annotation.OrderDirection;
 import io.github.morphling.jpa.util.CollectionUtils;
 import io.github.morphling.jpa.util.ReflectionUtil;
+import org.springframework.data.domain.Sort;
 
-import javax.persistence.criteria.From;
-import javax.persistence.criteria.JoinType;
-import javax.persistence.criteria.Order;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,7 +20,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code @ConditionGroup} nested classes) and applies the collected orderings to
  * the query via {@code query.orderBy(...)}. A field participates only when its
  * value is non-null. Multiple orderings are applied by {@code priority} (lower
- * first), then by declaration order.</p>
+ * first), then by declaration order. When any path traverses a collection, the
+ * query groups by the root entity and orders joined values by their minimum
+ * (ascending) or maximum (descending) per root. This cannot be combined with
+ * a previously specified different grouping or {@code HAVING} clause.
+ * Count queries never create sort joins and count distinct roots for a
+ * collection sort.</p>
  *
  * <p>Enable with {@code SpecificationHelper.builder().orderBy(true).build()} or
  * add {@code new OrderByStage()} to a custom pipeline.</p>
@@ -31,12 +34,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class OrderByStage implements SpecificationStage {
 
-    private static final JoinType[] DEFAULT_JOIN_TYPE = {JoinType.LEFT};
-
     private static final ConcurrentHashMap<String, List<Field>> FIELD_CACHE = new ConcurrentHashMap<>();
 
     @Override
     public void process(SpecificationContext context) {
+        if (context.getQuery() == null) {
+            return;
+        }
         List<OrderByEntry> entries = new ArrayList<>();
         collect(context.getCondition(), entries);
         if (entries.isEmpty()) {
@@ -44,16 +48,7 @@ public final class OrderByStage implements SpecificationStage {
         }
         entries.sort(Comparator.comparingInt(OrderByEntry::getPriority));
 
-        for (OrderByEntry entry : entries) {
-            From<?, ?> from = JoinResolver.resolve(context.getRoot(), context.getJoinCache(),
-                    entry.path, DEFAULT_JOIN_TYPE);
-            String leaf = JoinResolver.lastSegment(entry.path);
-            Order order = entry.direction == OrderDirection.DESC
-                    ? context.getCriteriaBuilder().desc(from.get(leaf))
-                    : context.getCriteriaBuilder().asc(from.get(leaf));
-            context.addOrder(order);
-        }
-        context.getQuery().orderBy(context.getOrders().toArray(new Order[0]));
+        QueryOrdering.apply(context, entries, entry -> entry.order);
     }
 
     private void collect(Object condition, List<OrderByEntry> entries) {
@@ -72,7 +67,8 @@ public final class OrderByStage implements SpecificationStage {
             OrderBy orderBy = field.getAnnotation(OrderBy.class);
             if (orderBy != null) {
                 String path = orderBy.value().isEmpty() ? field.getName() : orderBy.value();
-                entries.add(new OrderByEntry(path, orderBy.direction(), orderBy.priority()));
+                Sort.Order order = orderBy.direction() == OrderDirection.DESC ? Sort.Order.desc(path) : Sort.Order.asc(path);
+                entries.add(new OrderByEntry(order, orderBy.priority()));
             }
         }
     }
@@ -91,18 +87,12 @@ public final class OrderByStage implements SpecificationStage {
     }
 
     private static final class OrderByEntry {
-        private final String path;
-        private final OrderDirection direction;
+        private final Sort.Order order;
         private final int priority;
 
-        private OrderByEntry(String path, OrderDirection direction, int priority) {
-            this.path = path;
-            this.direction = direction;
+        private OrderByEntry(Sort.Order order, int priority) {
+            this.order = order;
             this.priority = priority;
-        }
-
-        private OrderDirection getDirection() {
-            return direction;
         }
 
         private int getPriority() {

@@ -23,6 +23,9 @@ jobs:
           java-version: 17
           cache: maven
 
+      - name: Verify release tag
+        run: bash .github/workflows/check-release-tag.sh "$GITHUB_REF_NAME"
+
       - name: Import GPG key
         run: |
           echo "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import

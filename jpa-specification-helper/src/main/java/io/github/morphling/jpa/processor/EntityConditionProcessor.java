@@ -34,8 +34,8 @@ import java.util.Set;
  * Validation runs in the final round, after all generated constants are
  * compiled, which guarantees referenced constants are resolvable.</p>
  *
- * <p>Registered via {@code META-INF/services}, so it is picked up automatically
- * by {@code javac}. Conditions without {@code @EntityCondition} are left
+ * <p>Registered via {@code META-INF/services} for discovery on the annotation
+ * processor path. Conditions without {@code @EntityCondition} are left
  * untouched for backward compatibility.</p>
  *
  * @author anyifei
@@ -64,7 +64,8 @@ public final class EntityConditionProcessor extends AbstractProcessor {
     @Override
     public Set<String> getSupportedAnnotationTypes() {
         Set<String> types = new HashSet<>();
-        types.add("io.github.morphling.jpa.annotation.EntityCondition");
+        types.add(Entity.class.getName());
+        types.add(EntityCondition.class.getName());
         return types;
     }
 
@@ -84,18 +85,22 @@ public final class EntityConditionProcessor extends AbstractProcessor {
             validateConditions();
         }
 
-        return !annotations.isEmpty();
+        // Other processors (for example, JPA metamodel generators) also need @Entity.
+        return false;
     }
 
     private void collectRoots(RoundEnvironment roundEnv) {
         for (Element root : roundEnv.getRootElements()) {
             if (root instanceof TypeElement) {
-                TypeElement typeElement = (TypeElement) root;
-                String fqn = typeElement.getQualifiedName().toString();
+                rootElements.add(((TypeElement) root).getQualifiedName().toString());
+            }
+        }
+        // A static nested entity belongs to this compilation but is not itself a root.
+        for (Element annotated : roundEnv.getElementsAnnotatedWith(Entity.class)) {
+            if (annotated instanceof TypeElement) {
+                String fqn = ((TypeElement) annotated).getQualifiedName().toString();
                 rootElements.add(fqn);
-                if (typeElement.getAnnotation(Entity.class) != null) {
-                    rootEntities.add(fqn);
-                }
+                rootEntities.add(fqn);
             }
         }
     }

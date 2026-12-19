@@ -9,6 +9,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -60,9 +65,8 @@ class SpecificationsTest extends AbstractJpaTest {
 
     @Test
     void whereRawSpecification_shouldFilter() {
-        // age >= 25 -> Alice(30), Bob(25), Charlie(35)
-        assertEquals(new HashSet<>(Arrays.asList("Alice", "Bob", "Charlie")),
-                query(Specifications.<User>where((root, q, cb) -> cb.ge(root.get("age"), 25)).build()));
+        assertEquals(new HashSet<>(Arrays.asList("Alice", "Charlie")),
+                query(Specifications.<User>where((root, q, cb) -> cb.ge(root.get("age"), 30)).build()));
     }
 
     @Test
@@ -101,9 +105,49 @@ class SpecificationsTest extends AbstractJpaTest {
     }
 
     @Test
+    void not_shouldPreserveSerializableSpecification() throws IOException, ClassNotFoundException {
+        Specification<User> alice = (root, q, cb) -> cb.equal(root.get("name"), "Alice");
+        Specification<User> negated = Specifications.where(alice).not().build();
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
+            output.writeObject(negated);
+        }
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            @SuppressWarnings("unchecked")
+            Specification<User> restored = (Specification<User>) input.readObject();
+            assertEquals(new HashSet<>(Arrays.asList("Bob", "Charlie")), query(restored));
+        }
+    }
+
+    @Test
     void whereNull_shouldMatchAll() {
         assertEquals(new HashSet<>(Arrays.asList("Alice", "Bob", "Charlie")),
                 query(Specifications.<User>where((Object) null).build()));
+    }
+
+    @Test
+    void whereNull_shouldNotAffectOrAndNot() {
+        Set<String> alice = Collections.singleton("Alice");
+        assertEquals(alice, query(Specifications.<User>where(null).or(name("Alice")).build()));
+        assertEquals(alice, query(Specifications.<User>where((Object) null).and(name("Alice")).build()));
+        assertEquals(new HashSet<>(Arrays.asList("Alice", "Bob", "Charlie")),
+                query(Specifications.<User>where(null).not().build()));
+    }
+
+    @Test
+    void not_shouldIgnoreSpecificationWithoutPredicate() {
+        Specification<User> noPredicate = (root, q, cb) -> null;
+        assertEquals(Collections.singleton("Alice"),
+                query(Specifications.where(noPredicate).not().or(name("Alice")).build()));
+    }
+
+    @Test
+    void emptyCondition_shouldStillContributeTruePredicate() {
+        UserCondition empty = new UserCondition();
+        assertEquals(new HashSet<>(Arrays.asList("Alice", "Bob", "Charlie")),
+                query(Specifications.<User>where(name("Alice")).or(empty).build()));
+        assertEquals(Collections.emptySet(), query(Specifications.<User>where(empty).not().build()));
     }
 
     @Test

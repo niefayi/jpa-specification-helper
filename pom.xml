@@ -64,22 +64,23 @@
                     <source>${maven.compiler.source}</source>
                     <target>${maven.compiler.target}</target>
                     <encoding>${project.build.sourceEncoding}</encoding>
-                    <!-- The bundled EntityConditionProcessor must not run while this
-                         library's own main sources compile (its processor class would not
-                         be compiled yet on a clean build). Consumers get the processor
-                         auto-discovered via META-INF/services at compile time. -->
-                    <proc>none</proc>
                 </configuration>
-                <!-- For the library's own tests the processor IS available (already
-                     compiled into target/classes), so testCompile runs annotation
-                     processing: it generates <Entity>Fields for the test entities and
-                     validates the typed test conditions. This lets the IDE auto-complete
-                     UserFields.* inside the test module. -->
                 <executions>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <!-- The bundled processor has not yet been compiled on a clean build. -->
+                            <proc>none</proc>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>default-testCompile</id>
                         <configuration>
-                            <proc>full</proc>
+                            <!-- The processor is now on the test classpath. Name it explicitly
+                                 to enable processing without relying on -proc:full. -->
+                            <annotationProcessors>
+                                <annotationProcessor>io.github.morphling.jpa.processor.EntityConditionProcessor</annotationProcessor>
+                            </annotationProcessors>
                         </configuration>
                     </execution>
                 </executions>

@@ -1,6 +1,10 @@
 package io.github.morphling.jpa.core;
 
 import io.github.morphling.jpa.SpecificationHelper;
+import io.github.morphling.jpa.annotation.ConditionGroup;
+import io.github.morphling.jpa.annotation.GroupTypeEnum;
+import io.github.morphling.jpa.annotation.Select;
+import io.github.morphling.jpa.annotation.SelectTypeEnum;
 import io.github.morphling.jpa.test.condition.DeptJoinCondition;
 import io.github.morphling.jpa.test.condition.ProfileJoinCondition;
 import io.github.morphling.jpa.test.condition.RoleJoinCondition;
@@ -13,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.domain.Specification;
 
+import javax.persistence.criteria.JoinType;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -219,4 +224,69 @@ class SpecificationHelperAssociationJoinTest extends AbstractJpaTest {
         c.setUserDeptName("HR");
         assertTrue(roleCodes(c).isEmpty());
     }
-}
+
+    @Test
+    void mixedTypes_leftBeforeInner_shouldUseSeparateParents() {
+        assertSalesHasUserWithAndWithoutProfile(new LeftThenInnerCondition());
+    }
+
+    @Test
+    void mixedTypes_innerBeforeLeft_shouldUseSeparateParents() {
+        assertSalesHasUserWithAndWithoutProfile(new InnerThenLeftCondition());
+    }
+
+    private void assertSalesHasUserWithAndWithoutProfile(Object condition) {
+        // Charlie and Diana satisfy different predicates via different users joins.
+        assertEquals(Collections.singletonList("Sales"), findAll(Dept.class, build(condition))
+                .stream().map(Dept::getName).collect(Collectors.toList()));
+    }
+
+    @Test
+    void mixedTypes_onSameParent_shouldHonorInnerEvenAfterLeft() {
+        // Diana matches IS_NULL on the LEFT branch but must be excluded by the INNER join.
+        assertEquals(Collections.singleton("Alice"), names(findAll(User.class, build(new ProfileOrCondition()))));
+    }
+
+    @Test
+    void sameAssociationAndType_shouldFilterOnTheSameJoinedUser() {
+        assertTrue(findAll(Dept.class, build(new SameUserCondition())).isEmpty());
+    }
+
+    // The processor visits subtype fields before inherited fields.
+    static class LeftThenInnerCondition extends InnerUserCondition {
+        @Select(value = "users.profile.nickname", type = SelectTypeEnum.IS_NULL)
+        private final boolean noProfile = true;
+    }
+
+    static class InnerThenLeftCondition extends LeftUserCondition {
+        @Select(value = "users.profile.nickname", joinType = {JoinType.INNER, JoinType.LEFT})
+        private final String nickname = "charlie_nick";
+    }
+
+    static class InnerUserCondition {
+        @Select(value = "users.profile.nickname", joinType = {JoinType.INNER, JoinType.LEFT})
+        private final String nickname = "charlie_nick";
+    }
+
+    static class LeftUserCondition {
+        @Select(value = "users.profile.nickname", type = SelectTypeEnum.IS_NULL)
+        private final boolean noProfile = true;
+    }
+
+    @ConditionGroup(GroupTypeEnum.OR)
+    static class ProfileOrCondition {
+        @Select(value = "profile.nickname", type = SelectTypeEnum.IS_NULL)
+        private final boolean noProfile = true;
+
+        @Select(value = "profile.nickname", joinType = JoinType.INNER)
+        private final String nickname = "alice_nick";
+    }
+
+    static class SameUserCondition {
+        @Select("users.name")
+        private final String first = "Alice";
+
+        @Select("users.name")
+        private final String second = "Bob";
+    }
+ }

@@ -1,6 +1,8 @@
 package io.github.morphling.jpa.core;
 
 import io.github.morphling.jpa.SpecificationHelper;
+import io.github.morphling.jpa.annotation.Select;
+import io.github.morphling.jpa.annotation.SelectTypeEnum;
 import io.github.morphling.jpa.test.condition.UserCondition;
 import io.github.morphling.jpa.test.entity.Dept;
 import io.github.morphling.jpa.test.entity.User;
@@ -51,7 +53,7 @@ class SpecificationHelperOperatorsTest extends AbstractJpaTest {
         });
     }
 
-    private List<User> query(UserCondition condition) {
+    private List<User> query(Object condition) {
         Specification<User> specification = SpecificationHelper.DEFAULT.buildSpecification(condition);
         return findAll(User.class, specification);
     }
@@ -146,10 +148,53 @@ class SpecificationHelperOperatorsTest extends AbstractJpaTest {
     }
 
     @Test
-    void between_shouldMatchInclusiveRange() {
+    void inAndNotIn_shouldExpandReferenceArrays() {
+        ArrayMembershipCondition c = new ArrayMembershipCondition();
+        c.namesIn = new String[]{"Alice", "Charlie"};
+        assertNames(query(c), "Alice", "Charlie");
+
+        c.namesIn = null;
+        c.namesNotIn = new String[]{"Alice", "Charlie"};
+        assertNames(query(c), "Bob", "Diana");
+    }
+
+    @Test
+    void inAndNotIn_shouldExpandPrimitiveArrays() {
+        ArrayMembershipCondition c = new ArrayMembershipCondition();
+        c.agesIn = new int[]{25, 35};
+        assertNames(query(c), "Bob", "Charlie");
+
+        c.agesIn = null;
+        c.agesNotIn = new int[]{25, 35};
+        assertNames(query(c), "Alice", "Diana");
+    }
+
+    @Test
+    void emptyMembershipArrays_shouldBeIgnored() {
+        ArrayMembershipCondition c = new ArrayMembershipCondition();
+        c.namesIn = new String[0];
+        c.namesNotIn = new String[0];
+        c.agesIn = new int[0];
+        c.agesNotIn = new int[0];
+        assertNames(query(c), "Alice", "Bob", "Charlie", "Diana");
+    }
+
+    @Test
+    void between_shouldMatchInclusiveRangeInSuppliedOrder() {
         UserCondition c = new UserCondition();
-        c.setAgeBetween(Arrays.asList(26, 34));
-        assertNames(query(c), "Alice");
+        c.setAgeBetween(Arrays.asList(25, 35));
+        assertNames(query(c), "Alice", "Bob", "Charlie");
+
+        c.setAgeBetween(Arrays.asList(35, 25));
+        assertNames(query(c));
+    }
+
+    @Test
+    void emptyBetweenList_shouldBeIgnored() {
+        UserCondition c = new UserCondition();
+        c.setAgeBetween(Collections.emptyList());
+        c.setName("Bob");
+        assertNames(query(c), "Bob");
     }
 
     @Test
@@ -215,5 +260,19 @@ class SpecificationHelperOperatorsTest extends AbstractJpaTest {
     void allNullFields_shouldMatchEverything() {
         assertNames(query(new UserCondition()),
                 "Alice", "Bob", "Charlie", "Diana");
+    }
+
+    private static class ArrayMembershipCondition {
+        @Select(value = "name", type = SelectTypeEnum.IN)
+        private String[] namesIn;
+
+        @Select(value = "name", type = SelectTypeEnum.NOT_IN)
+        private String[] namesNotIn;
+
+        @Select(value = "age", type = SelectTypeEnum.IN)
+        private int[] agesIn;
+
+        @Select(value = "age", type = SelectTypeEnum.NOT_IN)
+        private int[] agesNotIn;
     }
 }

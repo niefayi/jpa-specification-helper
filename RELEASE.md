@@ -1,8 +1,9 @@
 # Release
 
-Publishing is fully automated via GitHub Actions (`.github/workflows/publish.yml`).
-Pushing a `v*` tag builds both variants, runs the test suites, signs with GPG,
-publishes to Maven Central, and creates a GitHub Release.
+GitHub Actions (`.github/workflows/publish.yml`) publishes releases from `v*` tags.
+It checks the tag before signing or publishing, builds and tests both variants,
+signs with GPG, publishes to Maven Central, and then creates a GitHub Release.
+A version in the repository or a tag alone does not mean it has been published.
 
 ## Repository secrets (set once)
 
@@ -17,15 +18,30 @@ Set them under Settings → Secrets and variables → Actions.
 
 ## Steps to release
 
-1. Bump `<revision>` in the parent `pom.xml` (single source of truth — both
-   modules inherit it via `${revision}`).
-2. Commit and push to `main`.
-3. Tag and push:
+1. Set `<revision>` in the parent `pom.xml`. It is the single source of truth:
+   both modules inherit it via `${revision}`. Check that the READMEs distinguish
+   the stable line from the repository target and list the correct versions for
+   each variant.
+2. From the repository root, verify the proposed tag against the effective Maven
+   project version with the release profile. For example, if `<revision>` is
+   `2.0.0`, the first command should succeed and the second should fail. The
+   script does not sign, publish, or need secrets.
 
    ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
+   bash .github/workflows/check-release-tag.sh v2.0.0
+   bash .github/workflows/check-release-tag.sh v2.0.1
    ```
 
-4. Watch the run under Actions → "Publish to Maven Central". Once green, the
-   artifacts are on Maven Central and the GitHub Release is created.
+3. Make sure the candidate commit passes the regular CI checks (JDK 17 and 25).
+   From the root, `mvn -B -ntp test` runs both variants' tests without signing or
+   publishing. Commit and push to `main`, then tag the verified commit and push
+   the matching tag. For the example version:
+
+   ```bash
+   git tag v2.0.0
+   git push origin v2.0.0
+   ```
+
+4. Check the run under Actions → **Publish to Maven Central**. Before declaring
+   the release available, confirm that the GitHub Release exists for the correct
+   tag and that the artifacts for the same version can be resolved from Maven Central.

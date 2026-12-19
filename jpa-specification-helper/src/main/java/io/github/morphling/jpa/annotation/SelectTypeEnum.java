@@ -5,6 +5,7 @@ import io.github.morphling.jpa.SelectPredicateResolver;
 import javax.persistence.criteria.CriteriaBuilder;
 import javax.persistence.criteria.From;
 import javax.persistence.criteria.Predicate;
+import java.lang.reflect.Array;
 import java.util.Collection;
 import java.util.List;
 
@@ -96,15 +97,22 @@ public enum SelectTypeEnum implements SelectPredicateResolver {
         }
     },
     BETWEEN {
-        // The range endpoints arrive as Object and can only be used as Comparable.
         @Override
         @SuppressWarnings({"rawtypes", "unchecked"})
         public Predicate getPredicate(From<?, ?> from, CriteriaBuilder cb, String fieldName, Object fieldObject) {
-            List<?> fields = (List<?>) fieldObject;
-            if (fields.size() != 2) {
-                throw new IllegalArgumentException("BETWEEN must have two fields");
+            if (!(fieldObject instanceof List)) {
+                throw new IllegalArgumentException("BETWEEN value must be a List");
             }
-            return cb.between(from.get(fieldName), (Comparable) fields.get(0), (Comparable) fields.get(1));
+            List<?> endpoints = (List<?>) fieldObject;
+            if (endpoints.size() != 2) {
+                throw new IllegalArgumentException("BETWEEN requires exactly two endpoints");
+            }
+            Object lower = endpoints.get(0);
+            Object upper = endpoints.get(1);
+            if (!(lower instanceof Comparable) || !(upper instanceof Comparable)) {
+                throw new IllegalArgumentException("BETWEEN endpoints must be non-null and Comparable");
+            }
+            return cb.between(from.get(fieldName), (Comparable) lower, (Comparable) upper);
         }
     },
     IS_NULL {
@@ -128,13 +136,19 @@ public enum SelectTypeEnum implements SelectPredicateResolver {
 
     private static final String PERCENT = "%";
 
-    /**
-     * Converts an IN argument to {@code Object[]}: a collection is flattened to its
-     * elements, a single value is wrapped into a single-element array.
-     */
     private static Object[] toValues(Object fieldObject) {
         if (fieldObject instanceof Collection) {
             return ((Collection<?>) fieldObject).toArray();
+        }
+        if (fieldObject instanceof Object[]) {
+            return (Object[]) fieldObject;
+        }
+        if (fieldObject != null && fieldObject.getClass().isArray()) {
+            Object[] values = new Object[Array.getLength(fieldObject)];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = Array.get(fieldObject, i);
+            }
+            return values;
         }
         return new Object[]{fieldObject};
     }

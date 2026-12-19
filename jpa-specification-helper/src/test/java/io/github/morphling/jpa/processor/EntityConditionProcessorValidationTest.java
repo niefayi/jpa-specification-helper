@@ -103,7 +103,8 @@ class EntityConditionProcessorValidationTest {
                 "    @Select(value = \"dept.name\", type = SelectTypeEnum.EQ) private String deptName;\n" +
                 "    @Select(value = \"age\", type = SelectTypeEnum.GTE) private Integer ageGte;\n" +
                 "    @Select(value = \"roles.code\", type = SelectTypeEnum.IN) private List<String> roleCodes;\n" +
-                "    @Select(value = \"age\", type = SelectTypeEnum.BETWEEN) private List<Integer> ageBetween;\n",
+                "    @Select(value = \"age\", type = SelectTypeEnum.BETWEEN) private List<Integer> ageBetween;\n" +
+                "    @Select(value = \"age\", type = SelectTypeEnum.BETWEEN) private ArrayList<Integer> ageBounds;\n",
                 null);
         assertTrue(r.success, r.allDiagnostics());
     }
@@ -151,6 +152,16 @@ class EntityConditionProcessorValidationTest {
     }
 
     @Test
+    void membershipWithCollectionAndArrays_shouldCompile() {
+        CompileTestUtil.Result r = compileCondition(
+                "    @Select(value = \"name\", type = SelectTypeEnum.IN) private String[] names;\n" +
+                "    @Select(value = \"age\", type = SelectTypeEnum.NOT_IN) private int[] excludedAges;\n" +
+                "    @Select(value = \"age\", type = SelectTypeEnum.IN) private Set<Integer> ages;\n",
+                null);
+        assertTrue(r.success, r.allDiagnostics());
+    }
+
+    @Test
     void inValueNotCollection_shouldFail() {
         CompileTestUtil.Result r = compileCondition(
                 "    @Select(value = \"age\", type = SelectTypeEnum.IN) private Integer ageIn;\n", null);
@@ -164,6 +175,45 @@ class EntityConditionProcessorValidationTest {
                 "    @Select(value = \"age\", type = SelectTypeEnum.IN) private List<String> ageIn;\n", null);
         assertFalse(r.success);
         assertTrue(r.allDiagnostics().contains("element type"), r.allDiagnostics());
+        assertTrue(r.allDiagnostics().contains("not compatible"), r.allDiagnostics());
+    }
+
+    @Test
+    void betweenWithNonListValue_shouldFail() {
+        for (String type : Arrays.asList("Integer[]", "Collection<Integer>", "Set<Integer>")) {
+            CompileTestUtil.Result r = compileCondition(
+                    "    @Select(value = \"age\", type = SelectTypeEnum.BETWEEN) private " + type + " bounds;\n",
+                    null);
+            assertFalse(r.success, type);
+            assertTrue(r.allDiagnostics().contains("BETWEEN value must be a List"), r.allDiagnostics());
+        }
+    }
+
+    @Test
+    void betweenWithNonComparableElement_shouldFail() {
+        CompileTestUtil.Result r = compileCondition(
+                "    @Select(value = \"age\", type = SelectTypeEnum.BETWEEN) private List<Object> bounds;\n",
+                null);
+        assertFalse(r.success);
+        assertTrue(r.allDiagnostics().contains("must be Comparable"), r.allDiagnostics());
+    }
+
+    @Test
+    void betweenWithNonComparableAttribute_shouldFail() {
+        CompileTestUtil.Result r = compileCondition(
+                "    @Select(value = \"payload\", type = SelectTypeEnum.BETWEEN) private List<Integer> bounds;\n",
+                null);
+        assertFalse(r.success);
+        assertTrue(r.allDiagnostics().contains("requires a Comparable attribute"), r.allDiagnostics());
+    }
+
+    @Test
+    void betweenWithIncompatibleListSubtype_shouldFail() {
+        CompileTestUtil.Result r = compileCondition(
+                "    private static class StringBounds extends ArrayList<String> {}\n" +
+                "    @Select(value = \"age\", type = SelectTypeEnum.BETWEEN) private StringBounds bounds;\n",
+                null);
+        assertFalse(r.success);
         assertTrue(r.allDiagnostics().contains("not compatible"), r.allDiagnostics());
     }
 

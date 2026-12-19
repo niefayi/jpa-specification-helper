@@ -1,6 +1,7 @@
 package io.github.morphling.jpa.test.entity;
 
 import javax.persistence.Column;
+import javax.persistence.Embedded;
 import javax.persistence.Entity;
 import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
@@ -40,6 +41,9 @@ public class User {
 
     @Column(name = "email")
     private String email;
+
+    @Embedded
+    private Address address;
 
     @Temporal(TemporalType.TIMESTAMP)
     @Column(name = "birthday")
@@ -109,6 +113,10 @@ public class User {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public void setAddress(Address address) {
+        this.address = address;
     }
 
     public Date getBirthday() {

@@ -29,7 +29,7 @@ public final class SpecificationContext {
     /** The root condition object. */
     private final Object condition;
 
-    /** Join cache: ensures the same prefix path is joined only once per query. */
+    /** Reuses joins for the same association, parent join and effective join type. */
     private final Map<String, Join<?, ?>> joinCache = new HashMap<>();
 
     /** Orderings collected by stages such as {@link OrderByStage}. */

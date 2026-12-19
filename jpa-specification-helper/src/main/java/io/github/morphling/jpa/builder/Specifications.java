@@ -15,9 +15,15 @@ import java.util.Objects;
  *
  * <p>Mirrors {@code Specification.where(...).and(...).or(...)} but accepts plain
  * condition POJOs (translated through a {@link SpecificationHelper}) as well as
- * hand-written {@link Specification}s. All composition is null-safe: a
- * {@code null} operand contributes no constraint, an empty condition matches
- * everything.</p>
+ * hand-written {@link Specification}s. A {@code null} operand contributes no
+ * predicate, even under {@code or} or {@code not}. A non-null condition POJO
+ * with no effective filters still contributes a predicate that matches everything.</p>
+ *
+ * <p>With Spring Data JPA 4, {@code PredicateSpecification} operands are also
+ * accepted. Pass a typed variable to {@code where}, since it does not declare
+ * a two-argument functional overload. For {@code and} and {@code or}, use a
+ * typed null or {@code (Object) null}: Spring Data's two overloads make a bare
+ * null ambiguous.</p>
  *
  * <pre>
  * Specification&lt;User&gt; spec = Specifications.&lt;User&gt;where(userCond)
@@ -27,14 +33,13 @@ import java.util.Objects;
  *         .build();
  * </pre>
  *
- * <p>Implementations are immutable: every chained call returns a new
- * {@code Specifications}. The result is a {@link Specification} usable directly
- * with {@code JpaSpecificationExecutor}.</p>
+ * <p>Chained calls do not modify the original instance. The result is a
+ * {@link Specification} usable directly with {@code JpaSpecificationExecutor}.</p>
  *
  * @param <T> the entity type of the built specification
  * @author anyifei
  */
-public final class Specifications<T> implements Specification<T> {
+public final class Specifications<T> implements PredicateSpecificationSupport<T> {
 
     private final SpecificationHelper helper;
     private final Specification<T> delegate;
@@ -55,7 +60,7 @@ public final class Specifications<T> implements Specification<T> {
      * Starts a composition from a condition object, using the given helper.
      */
     public static <T> Specifications<T> where(Object condition, SpecificationHelper helper) {
-        return new Specifications<>(Objects.requireNonNull(helper, "helper"), toSpecOrAlways(condition, helper));
+        return where(toSpec(condition, Objects.requireNonNull(helper, "helper")), helper);
     }
 
     /**
@@ -69,30 +74,35 @@ public final class Specifications<T> implements Specification<T> {
      * Starts a composition from a hand-written specification, using the given helper.
      */
     public static <T> Specifications<T> where(Specification<T> spec, SpecificationHelper helper) {
-        return new Specifications<>(Objects.requireNonNull(helper, "helper"),
-                spec != null ? spec : alwaysMatch());
+        return new Specifications<>(helper, spec != null ? spec : (root, query, cb) -> null);
     }
 
+    @Override
     public Specifications<T> and(Object condition) {
-        Specification<T> spec = toSpec(condition, helper);
-        return new Specifications<>(helper, spec == null ? delegate : delegate.and(spec));
+        return and(toSpec(condition, helper));
     }
 
+    @Override
     public Specifications<T> and(Specification<T> other) {
-        return new Specifications<>(helper, other == null ? delegate : delegate.and(other));
+        return other == null ? this : new Specifications<>(helper, delegate.and(other));
     }
 
+    @Override
     public Specifications<T> or(Object condition) {
-        Specification<T> spec = toSpec(condition, helper);
-        return new Specifications<>(helper, spec == null ? delegate : delegate.or(spec));
+        return or(toSpec(condition, helper));
     }
 
+    @Override
     public Specifications<T> or(Specification<T> other) {
-        return new Specifications<>(helper, other == null ? delegate : delegate.or(other));
+        return other == null ? this : new Specifications<>(helper, delegate.or(other));
     }
 
     public Specifications<T> not() {
-        return new Specifications<>(helper, Specification.not(delegate));
+        Specification<T> operand = delegate;
+        return new Specifications<>(helper, (root, query, cb) -> {
+            Predicate predicate = operand.toPredicate(root, query, cb);
+            return predicate != null ? cb.not(predicate) : null;
+        });
     }
 
     /**
@@ -122,15 +132,7 @@ public final class Specifications<T> implements Specification<T> {
         if (condition instanceof Specification) {
             return (Specification<T>) condition;
         }
-        return helper.buildSpecification(condition);
-    }
-
-    private static <T> Specification<T> toSpecOrAlways(Object condition, SpecificationHelper helper) {
-        Specification<T> spec = toSpec(condition, helper);
-        return spec != null ? spec : alwaysMatch();
-    }
-
-    private static <T> Specification<T> alwaysMatch() {
-        return (root, query, cb) -> cb.conjunction();
+        Specification<T> adapted = PredicateSpecificationSupport.adapt(condition);
+        return adapted != null ? adapted : helper.buildSpecification(condition);
     }
 }

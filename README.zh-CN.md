@@ -7,6 +7,9 @@
 查询只写一次，到处复用。把查询条件声明式地定义在一个普通 POJO 上，由本库自动生成类型安全的
 `org.springframework.data.jpa.domain.Specification`。
 
+本页示例和行为说明对应仓库的 **2.0.0 目标版本**。**1.3.1 稳定线**请参考
+[v1.3.1 文档](https://github.com/niefayi/jpa-specification-helper/tree/v1.3.1)。
+
 ## 跑起来看看
 
 参考 [jpa-specification-helper-demo](https://github.com/niefayi/jpa-specification-helper-demo)：
@@ -81,36 +84,32 @@ public class UserCondition {
 ## 特性
 
 - 一个 `@Select` 注解描述查询语义，`SelectTypeEnum` 覆盖全部常用操作
-- 字段非空才参与条件拼接，空集合自动忽略
+- 空值和空集合不参与过滤；`IN` / `NOT_IN` 的空数组也会跳过
 - `@ConditionGroup` 嵌套类表达多条件 `AND` / `OR` 分组，任意嵌套
 - `@Select(value = "a.b.c")` 点号路径自动关联查询，join 结果缓存
 - **排序** —— 条件字段上加 `@OrderBy`（点号路径 + 方向 + 优先级），或通过 `Specifications.orderBy(Sort)` 直接传 Spring `Sort`
-- **Spring 风格组合** —— `Specifications.where(c).and(c).or(spec).not().build()` 链式混搭条件对象与手写 `Specification`，全程空安全
-- **类型安全** —— 用 `@EntityCondition(entity = ...)` 把条件绑定到实体：随 jar 一起发布的编译期处理器会对每个
-  `@Select` 和 `@OrderBy` 做校验（路径不存在 / 值类型不匹配直接编译报错），并为实体生成 `<Entity>Fields` 常量用于 IDE 自动补全
-  （`@Select(value = UserFields.dept.name)`）
-- **零运行时开销** —— 处理器只在编译期生效，运行时行为与纯字符串路径版本完全一致
+- **Spring 风格组合** —— `Specifications.where(c).and(c).or(spec).not().build()` 链式组合条件对象与手写 `Specification`，可跳过 `null` 操作数
+- **类型安全** —— 启用随 jar 打包的编译期处理器，通过 `@EntityCondition(entity = ...)` 把条件绑定到实体。
+  处理器校验 `@Select` / `@OrderBy` 路径及内置操作符的类型，并生成 `<Entity>Fields` 常量供 IDE 补全。
+  字符串路径和生成的常量在运行时行为相同。
 - 双版本：JPA 2（`javax.persistence`）与 JPA 3（`jakarta.persistence`），共享一份源码
-- 零运行时第三方依赖（仅 JPA，`provided`）
+- 应用负责提供 JPA API、JPA 实现和 Spring Data JPA
 - 字段缓存，性能友好
 
 ## 快速开始
 
 ### 引入依赖
 
-按你的 JPA / Spring Boot 版本选对应变体：
+在 `io.github.niefayi` 下按应用技术栈选择一个构件。表中列的是各版本构建和测试使用的依赖，
+并不表示已测试对应 Spring Boot 大版本的每个发行版。
 
-- **JPA 2 / Spring Boot 2**（`javax.persistence`）：
+| 版本线 | Spring Boot | 构件 | JPA API（`provided`） | Java 编译目标 | Spring Data JPA（`provided`） | 测试栈 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.3.1（稳定版）、2.0.0（仓库目标） | 2 | `jpa-specification-helper` | `javax.persistence-api` 2.2 | 8 | 2.3.5.RELEASE | Hibernate 5.6.15.Final、H2 1.4.200 |
+| 1.3.1（稳定版，Jakarta 1.3.x 线） | 3 | `jpa-specification-helper-jakarta` | `jakarta.persistence-api` 3.1.0 | 17 | 3.2.5 | Hibernate 6.4.4.Final、H2 2.2.224 |
+| 2.0.0（仓库目标） | 4 | `jpa-specification-helper-jakarta` | `jakarta.persistence-api` 3.2.0 | 17 | 4.1.1 | Hibernate 7.4.7.Final、H2 2.3.232 |
 
-```xml
-<dependency>
-    <groupId>io.github.niefayi</groupId>
-    <artifactId>jpa-specification-helper</artifactId>
-    <version>1.3.1</version>
-</dependency>
-```
-
-- **JPA 3 / Spring Boot 3**（`jakarta.persistence`）：
+例如，Spring Boot 3 应用使用：
 
 ```xml
 <dependency>
@@ -120,7 +119,25 @@ public class UserCondition {
 </dependency>
 ```
 
-两个变体 API 与源码完全一致，仅 JPA API 包不同。
+Spring Boot 2 改用 `jpa-specification-helper`。Spring Boot 4 的目标坐标为
+`io.github.niefayi:jpa-specification-helper-jakarta:2.0.0`；试用仓库目标版本时，
+先[构建并安装到本地 Maven 仓库](#构建)。
+
+两个变体在同一个 Maven reactor 中构建，共用一套源码和测试。Jakarta 模块在构建时
+从 `javax` 模块生成输入，将 `javax.persistence` 替换为 `jakarta.persistence`；
+每个变体按其技术栈对应的 JPA 和 Spring Data API 编译。
+
+### 迁移到 2.0
+
+- **Boot 2 / `javax`**：继续使用 `jpa-specification-helper` 和 `javax.persistence` 导入。
+- **Boot 3 / Jakarta**：升级应用到 Boot 4 之前，请继续使用 `jpa-specification-helper-jakarta` 1.3.x。
+  **Boot 4** 保留 Jakarta 构件名与导入，但改用 JPA 3.2、Spring Data JPA 4.x 和 Hibernate 7。
+- 同步升级普通依赖与注解处理器，在处理器路径中选择与技术栈匹配的 JPA API，
+  清理构建目录后重新生成 `*Fields`。升级时留意下文的 `null` 和空条件对象、
+  集合操作符输入、排序及计数行为。
+- Jakarta 2.0 还支持组合 Spring Data 的 `PredicateSpecification`，可先声明有类型的变量，
+  再用 `Specifications.<User>where(predicate)` 开始组合；直接给 `.and` 或 `.or`
+  传入 `null` 字面量时，将它转为 `Object` 可消除重载歧义。
 
 ### 定义查询条件
 
@@ -131,6 +148,9 @@ public class UserCondition {
 
     @Select(type = SelectTypeEnum.GTE)
     private Integer age;
+
+    public void setName(String name) { this.name = name; }
+    public void setAge(Integer age) { this.age = age; }
 }
 ```
 
@@ -145,14 +165,15 @@ Specification<User> specification = SpecificationHelper.DEFAULT.buildSpecificati
 List<User> list = userRepository.findAll(specification);
 ```
 
-仅当 `@Select` 字段值非空（集合非空）时，该字段对应的条件才会被拼接；未标注 `@Select` 的字段一律忽略。
+值为 `null` 的 `@Select` 字段会跳过，其他空输入规则见下文。未标注 `@Select` 的普通字段不参与过滤；
+条件组可以提供嵌套过滤条件，`@OrderBy` 字段可以提供排序。
 
 ### 直接接前端 JSON
 
 因为条件是普通 POJO，前端传来的 JSON 可以直接反序列化再构建查询：
 
 ```java
-// {"name":"张","ageGte":18,"ids":[1,2]}
+// {"name":"张","age":18}
 UserCondition condition = objectMapper.readValue(json, UserCondition.class);
 Specification<User> spec = SpecificationHelper.DEFAULT.buildSpecification(condition);
 ```
@@ -160,8 +181,10 @@ Specification<User> spec = SpecificationHelper.DEFAULT.buildSpecification(condit
 ### 组合与排序（Spring 风格）
 
 `Specifications` 复刻 Spring Data 的 `Specification.where(...).and(...).or(...)`，
-但既接受条件 POJO，也接受手写 `Specification`。每个调用都不可变、空安全
-（`null` 操作数不产生约束；空条件匹配所有）：
+但既接受条件 POJO，也接受手写 `Specification`。链式调用是不可变的。
+`null` 操作数和返回 `null` 谓词的 `Specification` 不产生约束，应用 `or` / `not` 时也是如此。
+非 `null` 但无有效过滤项的条件对象则会匹配所有记录：与它做 OR 会匹配全部，取反会匹配零条。
+没有有效过滤项的嵌套条件组会跳过。
 
 ```java
 Specification<User> spec = Specifications.<User>where(userCondition)
@@ -192,21 +215,32 @@ SpecificationHelper helper = SpecificationHelper.builder()
         .distinct(true)   // 可选：前置 SetDistinctStage
         .orderBy(true)    // 可选：应用 @OrderBy 字段
         .build();
+Specification<User> spec = helper.buildSpecification(condition);
 ```
 
 `@OrderBy` 字段非空才生效、支持点号 join 路径；多个排序字段按 `priority`（小者优先，同级按声明顺序）。
-绑定 `@EntityCondition` 后，`@Select` 与 `@OrderBy` 的路径都会被编译期校验。
+绑定 `@EntityCondition` 并开启处理器后，`@Select` 与 `@OrderBy` 的路径都会被编译期校验。
+排序路径宜以标量属性结束。处理器会拒绝集合末段（如 `roles`），但可以穿过关联按其属性排序（如 `roles.code`）。
+
+两种排序方式均对关联路径使用 LEFT JOIN。排序路径经过多值关联时，结果按根实体归并，每个根实体只占一行。
+每个经过多值关联的排序属性分别聚合：升序取最小关联值，降序取最大关联值。
+若未指定能稳定打破并列的排序键，可以追加根实体 ID 作为次级排序键。
+
+仓储计数查询（结果类型为 `Long` / `long`）不应用排序，也不包含仅用于排序的 JOIN。
+若请求的排序经过多值关联，计数按根实体去重。没有 `CriteriaQuery` 时也会跳过排序；这不表示支持批量更新或删除。
+
+Spring `Sort` 只读取属性名和方向，不支持 `ignoreCase` 或空值顺序提示。
+排序会设置查询的排序列表，而非追加到已有列表。
+
+`SortSpecification` 不产生谓词。相比之下，传给 `helper.buildSpecification(condition)` 的非空条件对象
+若只应用 `@OrderBy`，仍会返回恒真谓词：与过滤条件做 OR 会匹配所有行，取反则不会匹配任何行。
 
 ## 类型安全的条件（实体绑定）
 
-在根条件类上用 `@EntityCondition(entity = ...)` 绑定 JPA 实体。随 jar 打包、由 `javac` 自动发现的编译期注解处理器会：
+在根条件类上用 `@EntityCondition(entity = ...)` 绑定 JPA 实体，并[配置随 jar 打包的注解处理器](#配置注解处理器)。
+处理器会：
 
-> **它基于 AST 工作。** 这是一个基于 AST 的 javac 注解处理器：通过标准的 `javax.lang.model` API
-> （`Elements` / `Types`）读取你正在编译的条件类 / 实体类的 AST，再通过 `Filer` 把生成的 `*Fields`
-> 接口写回编译过程。它只做校验和生成新的源文件，绝不会改写你的类本身。
-
-- **校验每个 `@Select`** —— 路径必须在实体上存在（中间段只能是可 join 的关联；`@Embedded` 段会直接报错，因为运行时对所有中间段做 join），且条件字段类型必须与实体属性在当前
-  操作符下兼容；任何不匹配都会让编译失败，并给出精确信息：
+- **校验 `@Select` 和 `@OrderBy` 路径**。对于内置过滤操作符，还会检查条件字段类型是否与实体属性兼容。例如：
 
   ```
   @Select path "dept.nam" — field "nam" not found on entity User, did you mean "name"?
@@ -262,10 +296,87 @@ public class DeptUserNicknameCondition {
 说明：
 
 - 嵌套的 `@ConditionGroup` 沿用同一实体根进行校验，注解只需标在根类上。
-- 没有 `@EntityCondition` 的条件完全不受影响 —— 向后兼容。
-- **IDE 自动补全**：请开启工程的 *Annotation Processing*（IntelliJ IDEA 默认开启；走 Maven 构建时也保持开启——本库自身的 `<proc>none</proc>` 不会泄漏到使用方）。首次构建后生成的 `*Fields` 接口出现在 `target/generated-sources/annotations` 下；如果 IDE 没识别，右键该目录 → *Mark Directory as → Generated Sources Root* 再重建。之后输入 `DeptFields.` 就会依次补全 `users`、`profile`、`nickname`。
-- 常量由本模块内编译的 `@Entity` 类生成。如果实体在独立的依赖模块里，可把本构件也加进去生成常量，或继续用字符串路径——
-  校验对依赖 jar 里的实体同样生效。
+- 未标注 `@EntityCondition` 的条件不会对照实体进行校验。
+- 处理器识别 Java 注解映射，不读取 XML 映射。它按映射继承层级中 `@Id` / `@EmbeddedId` 的位置
+  推断字段或属性访问；没有这类 ID 时参考映射注解的位置。类级和成员级 `@Access` 可以覆盖访问方式。
+  映射的父类会提供属性，普通父类不会。字段访问忽略 `static`、`final`、Java `transient` 和 JPA `@Transient` 字段；
+  属性访问识别 `public` / `protected` 的 JavaBeans `getX()` 或返回基本类型 `boolean` 的 `isX()`，
+  使用 getter 上的映射注解并忽略 `@Transient` getter。
+- 路径的中间段只能是可 join 的关联。嵌入属性不生成常量，也不能作为路径的中间段（如 `address.city`）。
+  JPA 属性名若恰好是 Java 关键字、无法作为常量名，可改用字符串路径。
+
+### 配置注解处理器
+
+在每个需要生成常量或校验条件的模块中显式配置注解处理器。自 JDK 23 起，
+仅把库放在普通编译类路径上默认不会触发注解处理。
+请把所选 helper 和匹配的 JPA API 都加入**处理器路径**：库的 `provided` JPA 依赖不会传递到这个路径。
+应用仍需声明自己的普通依赖（例如 Spring Boot Data JPA starter）。
+
+**Maven 3**：在模块的 `<build><plugins>` 下添加以下配置。以从仓库构建并安装到本地的 Jakarta 2.0.0 为例：
+
+```xml
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.github.niefayi</groupId>
+                <artifactId>jpa-specification-helper-jakarta</artifactId>
+                <version>2.0.0</version>
+            </path>
+            <path>
+                <groupId>jakarta.persistence</groupId>
+                <artifactId>jakarta.persistence-api</artifactId>
+                <version>3.2.0</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+```
+
+**Gradle**（Kotlin DSL）：在 `dependencies` 中显式声明处理器路径：
+
+```kotlin
+dependencies {
+    implementation("io.github.niefayi:jpa-specification-helper-jakarta:2.0.0")
+    annotationProcessor("io.github.niefayi:jpa-specification-helper-jakarta:2.0.0")
+    annotationProcessor("jakarta.persistence:jakarta.persistence-api:3.2.0")
+}
+```
+
+`javax` 变体使用 `jpa-specification-helper` 与 `javax.persistence:javax.persistence-api:2.2`；
+Jakarta 1.3.1 使用 `jakarta.persistence:jakarta.persistence-api:3.1.0` 与 1.3.1 的 helper。
+处理器版本应与普通依赖中的 helper 版本一致。Gradle 如需解析安装到本地 Maven 仓库的构件，
+请在消费端的仓库配置中加入 `mavenLocal()`。编译完成后，可让 IDE 识别生成源码目录
+（Maven 通常为 `target/generated-sources/annotations`）以启用补全。
+
+### 跨模块示例
+
+在 2.0 中，若 `domain` 模块定义了 `com.example.domain.User`，即使没有 `@EntityCondition`，
+也应为该模块配置处理器路径。编译会生成 `UserFields` 并将编译后的常量打包到 `domain` 的 jar。
+`queries` 模块正常依赖 `domain`（例如 Gradle 中的 `implementation(project(":domain"))`），
+同时声明 helper 依赖并配置处理器路径：
+
+```java
+import com.example.domain.User;
+import com.example.domain.UserFields;
+import io.github.morphling.jpa.annotation.EntityCondition;
+import io.github.morphling.jpa.annotation.Select;
+
+@EntityCondition(entity = User.class)
+public class UserCondition {
+    @Select(UserFields.name)
+    private String name;
+}
+```
+
+`queries` 会对照依赖中的实体校验路径，不会为该实体重新生成常量。如果依赖 jar 不包含 `UserFields`，
+可以改写成 `@Select("name")`，处理器仍会校验路径。
+
+生成的接口与实体同包。顶层实体 `User` 生成 `UserFields`；静态嵌套实体 `Alpha.User` 生成
+`Alpha$UserFields`，而 `Beta.User` 生成 `Beta$UserFields`。
 
 ## @Select 支持的查询类型
 
@@ -276,14 +387,25 @@ public class DeptUserNicknameCondition {
 | `EQ` / `NE` | 等于 / 不等于 |
 | `LIKE` / `L_LIKE` / `R_LIKE` | 模糊匹配（双侧 / 左侧 / 右侧） |
 | `GT` / `GTE` / `LT` / `LTE` | 大于 / 大于等于 / 小于 / 小于等于 |
-| `IN` / `NOT_IN` | 集合包含 / 不包含 |
-| `BETWEEN` | 区间，值需为长度为 2 的 `List` |
-| `IS_NULL` / `NOT_NULL` | 为空 / 非空 |
-| `IGNORE` | 忽略，不生成条件 |
+| `IN` / `NOT_IN` | 是否包含于 `Collection` 或数组（含基本类型数组） |
+| `BETWEEN` | 闭区间，传入恰含两个非 `null`、可比较端点的 `List`，按传入顺序使用 |
+| `IS_NULL` / `NOT_NULL` | 为 `null` / 不为 `null`；条件字段必须赋非 `null` 值才能启用 |
+| `IGNORE` | 不生成谓词或关联，除非被自定义 resolver 覆盖 |
 
-- `value()`：为空时直接作用于当前字段；为点号路径（如 `"dept.name"`）时自动关联查询，
-  可通过 `joinType()` 指定 `LEFT`/`INNER`/`RIGHT`（默认为 `LEFT`，也可逐段指定）。
+helper 跳过 `null` 字段值、空集合（包括空 `BETWEEN` 列表）和 `IN` / `NOT_IN` 空数组。
+绑定实体后，集合或数组的元素类型应与目标属性兼容；`BETWEEN` 则需要元素可比较且类型兼容的 `List`。
+非空 `IN` / `NOT_IN` 输入中的 `null` 元素按原值交给 JPA，不会转成 `IS NULL`。
+
+- `value()`：为空时使用条件字段名；为点号路径（如 `"dept.name"`）时自动关联查询。
+  `joinType()` 支持 `LEFT` / `INNER` / `RIGHT`，默认为 `LEFT`。传入一种类型时应用到每一段，
+  传入多种时应为每个关联段指定一种（不含末段）。长度不符会导致编译校验失败；未经编译校验的条件在运行时
+  会使用第一种类型。只有父节点、关联段和 join 类型都相同才复用 join。即使谓词用 OR 组合，
+  INNER JOIN 仍会限制整个查询的结果行。
 - `resolver()`：自定义操作符策略，设置后优先于 `type()`，见下节。
+
+> **去重**：`SpecificationHelper.DEFAULT` 启用 `distinct(true)`，避免关联查询返回重复记录。
+> 若要保留重复记录，可用 `SpecificationHelper.builder().distinct(false).build()`，
+> 或在自定义流水线中不加入 `SetDistinctStage`。
 
 ## 扩展性
 
@@ -443,8 +565,8 @@ public static class Outer {
 
 ## 构建
 
-一次构建两个变体（JPA 2 的 `jpa-specification-helper` 与 JPA 3 的 `jpa-specification-helper-jakarta`）。
-需要 JDK 17+（jakarta 变体的测试跑在 Hibernate 6 上）。
+使用 JDK 17 或更高版本从 reactor 一次构建两个变体。`javax` 构件的编译目标仍是 Java 8；
+Jakarta 构件及其 Hibernate 7 测试栈需要 Java 17。
 
 ```bash
 mvn clean install

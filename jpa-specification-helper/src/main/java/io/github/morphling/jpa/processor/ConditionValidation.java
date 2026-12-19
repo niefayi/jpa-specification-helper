@@ -46,6 +46,7 @@ final class ConditionValidation {
     private final TypeElement numberElement;
     private final TypeElement comparableElement;
     private final TypeElement enumElement;
+    private final TypeMirror listType;
 
     ConditionValidation(ProcessingEnvironment env) {
         this.messager = env.getMessager();
@@ -56,6 +57,7 @@ final class ConditionValidation {
         this.numberElement = elements.getTypeElement("java.lang.Number");
         this.comparableElement = elements.getTypeElement("java.lang.Comparable");
         this.enumElement = elements.getTypeElement("java.lang.Enum");
+        this.listType = types.erasure(elements.getTypeElement("java.util.List").asType());
     }
 
     void validate(TypeElement condition, TypeElement entity) {
@@ -139,9 +141,9 @@ final class ConditionValidation {
         if (resolved == null) {
             return;
         }
-        if (resolved.leafField != null && model.isCollection(resolved.leafField.asType())) {
+        if (resolved.leaf != null && model.isCollection(resolved.leaf.type())) {
             error(field, "@OrderBy path \"" + path + "\" targets a to-many collection attribute \""
-                    + resolved.leafField.getSimpleName()
+                    + resolved.leaf.name()
                     + "\"; order by a scalar attribute or a to-one association path");
         }
     }
@@ -162,19 +164,17 @@ final class ConditionValidation {
     private ResolvedPath resolvePath(Element field, TypeElement entity, String path, String what) {
         List<String> segments = split(path);
         TypeElement current = entity;
-        TypeMirror attrType = null;
-        Element leafField = null;
+        EntityModel.Attribute leaf = null;
         int joinSegments = 0;
         for (int i = 0; i < segments.size(); i++) {
             String segment = segments.get(i);
-            Element attr = model.findField(current, segment);
+            EntityModel.Attribute attr = model.findAttribute(current, segment);
             if (attr == null) {
                 error(field, buildNotFound(field, current, segment, path, what));
                 return null;
             }
             if (i == segments.size() - 1) {
-                attrType = attr.asType();
-                leafField = attr;
+                leaf = attr;
             } else {
                 joinSegments++;
                 if (!model.isAssociation(attr)) {
@@ -188,7 +188,7 @@ final class ConditionValidation {
                     }
                     return null;
                 }
-                TypeElement next = model.navigate(current, attr);
+                TypeElement next = model.navigate(attr);
                 if (next == null) {
                     error(field, "cannot resolve target of \"" + segment + "\" on " + current.getQualifiedName());
                     return null;
@@ -196,7 +196,7 @@ final class ConditionValidation {
                 current = next;
             }
         }
-        return new ResolvedPath(attrType, leafField, joinSegments);
+        return new ResolvedPath(leaf, joinSegments);
     }
 
     private void checkOperatorType(Element field, SelectTypeEnum op, TypeMirror attrType, String path) {
@@ -247,11 +247,14 @@ final class ConditionValidation {
                 }
                 break;
             case BETWEEN:
-                if (!isCollectionOrArray(valueType)) {
-                    error(field, "@Select BETWEEN value must be a Collection of 2 Comparable elements, but "
+                if (!assignable(valueType, listType)) {
+                    error(field, "@Select BETWEEN value must be a List of two Comparable elements, but "
                             + field.getSimpleName() + " is " + display(valueType));
+                } else if (!isComparable(attrType)) {
+                    error(field, "@Select BETWEEN on path \"" + path
+                            + "\" requires a Comparable attribute, but the entity attribute is " + display(attrType));
                 } else {
-                    TypeMirror elem = elementType(valueType);
+                    TypeMirror elem = listElementType(valueType);
                     if (elem != null) {
                         if (!isComparable(elem)) {
                             error(field, "@Select BETWEEN element type " + display(elem) + " must be Comparable");
@@ -339,6 +342,19 @@ final class ConditionValidation {
         return model.isCollection(t);
     }
 
+    private TypeMirror listElementType(TypeMirror t) {
+        if (t.getKind() == TypeKind.DECLARED && types.isSameType(types.erasure(t), listType)) {
+            List<? extends TypeMirror> args = ((DeclaredType) t).getTypeArguments();
+            return args.isEmpty() ? null : args.get(0);
+        }
+        for (TypeMirror parent : types.directSupertypes(t)) {
+            if (assignable(parent, listType)) {
+                return listElementType(parent);
+            }
+        }
+        return null;
+    }
+
     private TypeMirror elementType(TypeMirror t) {
         if (t.getKind() == TypeKind.ARRAY) {
             return ((ArrayType) t).getComponentType();
@@ -379,8 +395,8 @@ final class ConditionValidation {
     private String nearest(TypeElement owner, String segment) {
         String best = null;
         int bestDist = Integer.MAX_VALUE;
-        for (Element f : model.persistentFields(owner)) {
-            String name = f.getSimpleName().toString();
+        for (EntityModel.Attribute attribute : model.persistentAttributes(owner)) {
+            String name = attribute.name();
             if (name.equalsIgnoreCase(segment)) {
                 return name;
             }
@@ -434,12 +450,12 @@ final class ConditionValidation {
      */
     private static final class ResolvedPath {
         private final TypeMirror attrType;
-        private final Element leafField;
+        private final EntityModel.Attribute leaf;
         private final int joinSegments;
 
-        private ResolvedPath(TypeMirror attrType, Element leafField, int joinSegments) {
-            this.attrType = attrType;
-            this.leafField = leafField;
+        private ResolvedPath(EntityModel.Attribute leaf, int joinSegments) {
+            this.attrType = leaf == null ? null : leaf.type();
+            this.leaf = leaf;
             this.joinSegments = joinSegments;
         }
     }

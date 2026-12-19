@@ -4,12 +4,14 @@ import io.github.morphling.jpa.SelectPredicateResolver;
 import io.github.morphling.jpa.annotation.ConditionGroup;
 import io.github.morphling.jpa.annotation.GroupTypeEnum;
 import io.github.morphling.jpa.annotation.Select;
+import io.github.morphling.jpa.annotation.SelectTypeEnum;
 import io.github.morphling.jpa.util.CollectionUtils;
 import io.github.morphling.jpa.util.ReflectionUtil;
 
 import javax.persistence.criteria.From;
 import javax.persistence.criteria.JoinType;
 import javax.persistence.criteria.Predicate;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -138,9 +140,15 @@ public abstract class AbstractConditionProcessor implements ConditionProcessorSt
             return null;
         }
         Select select = field.getAnnotation(Select.class);
+        SelectPredicateResolver resolver = resolveResolver(select);
+        if (resolver == SelectTypeEnum.IGNORE
+                || ((resolver == SelectTypeEnum.IN || resolver == SelectTypeEnum.NOT_IN)
+                    && value.getClass().isArray() && Array.getLength(value) == 0)) {
+            return null;
+        }
         String effectiveFieldName = resolveFieldName(select, field);
         From<?, ?> target = resolveJoinTarget(context, effectiveFieldName, select.joinType());
-        return resolveResolver(select).getPredicate(target, context.getCriteriaBuilder(),
+        return resolver.getPredicate(target, context.getCriteriaBuilder(),
                 lastSegment(effectiveFieldName), value);
     }
 

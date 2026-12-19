@@ -19,6 +19,7 @@ import javax.persistence.EntityManager;
 import javax.persistence.EntityManagerFactory;
 import javax.persistence.criteria.CriteriaBuilder;
 import javax.persistence.criteria.CriteriaQuery;
+import javax.persistence.criteria.Predicate;
 import javax.persistence.criteria.Root;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -93,7 +94,10 @@ public abstract class AbstractJpaTest {
             CriteriaQuery<T> cq = cb.createQuery(clazz);
             Root<T> root = cq.from(clazz);
             if (specification != null) {
-                cq.where(specification.toPredicate(root, cq, cb));
+                Predicate predicate = specification.toPredicate(root, cq, cb);
+                if (predicate != null) {
+                    cq.where(predicate);
+                }
             }
             return em.createQuery(cq).getResultList();
         } finally {

@@ -10,6 +10,7 @@ import javax.persistence.criteria.CriteriaQuery;
 import javax.persistence.criteria.From;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class SelectTypeEnumTest extends AbstractJpaTest {
 
     private CriteriaBuilder cb() {
-        return newEntityManager().getCriteriaBuilder();
+        return emf.getCriteriaBuilder();
     }
 
     private From<User, User> from(CriteriaBuilder cb) {
@@ -69,17 +70,27 @@ class SelectTypeEnumTest extends AbstractJpaTest {
     }
 
     @Test
-    void between_withWrongSize_shouldThrow() {
-        CriteriaBuilder cb = cb();
-        assertThrows(IllegalArgumentException.class,
-                () -> SelectTypeEnum.BETWEEN.getPredicate(from(cb), cb, "age", Collections.singletonList(1)));
-        assertThrows(IllegalArgumentException.class,
-                () -> SelectTypeEnum.BETWEEN.getPredicate(from(cb), cb, "age", Arrays.asList(1, 2, 3)));
+    void between_withNonListValue_shouldThrow() {
+        assertInvalidBetween(new Integer[]{1, 2});
+        assertInvalidBetween(new HashSet<>(Arrays.asList(1, 2)));
     }
 
     @Test
-    void between_withTwoElements_shouldReturnNonNull() {
+    void between_withWrongSize_shouldThrow() {
+        assertInvalidBetween(Collections.emptyList());
+        assertInvalidBetween(Collections.singletonList(1));
+        assertInvalidBetween(Arrays.asList(1, 2, 3));
+    }
+
+    @Test
+    void between_withInvalidEndpoint_shouldThrow() {
+        assertInvalidBetween(Arrays.asList(null, 2));
+        assertInvalidBetween(Arrays.asList(1, new Object()));
+    }
+
+    private void assertInvalidBetween(Object value) {
         CriteriaBuilder cb = cb();
-        assertNotNull(SelectTypeEnum.BETWEEN.getPredicate(from(cb), cb, "age", Arrays.asList(20, 30)));
+        assertThrows(IllegalArgumentException.class,
+                () -> SelectTypeEnum.BETWEEN.getPredicate(from(cb), cb, "age", value));
     }
 }
